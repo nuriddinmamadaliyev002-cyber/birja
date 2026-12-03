@@ -987,13 +987,14 @@ const ST_LABEL = Object.fromEntries(MYSUBS);
 const stPill = s => `<span class="pill st-${s}">${esc(ST_LABEL[s] || s)}</span>`;
 const dtf = v => { if (!v) return '—'; const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/); return m ? `${m[3]}.${m[2]}.${m[1]}${m[4] ? ' ' + m[4] + ':' + m[5] : ''}` : esc(v); };
 const dtf2 = v => { const t = dtf(v); const i = t.indexOf(' '); return i < 0 ? t : `${t.slice(0, i)}<div class="muted small">${t.slice(i + 1)}</div>`; };
-const MLS = { sub: '', q: '', transfer: '', page: 1 };
+const MLS = { sub: '', q: '', transfer: '', customer: '', customer_org: '', page: 1 };
 const TRANSFER_LABEL = { pending: "O'tkazilmagan", paid: "O'tkazildi" };
 
 async function mylots(sub) {
   sub = ST_LABEL[sub] ? sub : 'new';
-  if (MLS.sub !== sub) Object.assign(MLS, { sub, q: '', transfer: '', page: 1 });
-  const st = await api('/my-lots/stats'), w = canWrite();
+  if (MLS.sub !== sub) Object.assign(MLS, { sub, q: '', transfer: '', customer: '', customer_org: '', page: 1 });
+  const [st, NM] = await Promise.all([api('/my-lots/stats'), api('/my-lots/names?status=' + sub)]), w = canWrite();
+  const nmOpt = (arr, cur) => `<option value="">Barchasi</option>${(cur && !arr.includes(cur) ? [...arr, cur] : arr).map(v => `<option ${v === cur ? 'selected' : ''} value="${esc(v)}">${esc(v)}</option>`).join('')}`;
   const kpi = (l, v, cls = '', extra = '') => `<div class="card kpi"><div class="l">${l}</div><div class="v ${cls}">${v}</div>${extra}</div>`;
   const wr = st.win_rate == null ? '—' : pct(st.win_rate), left = st.due_total - st.paid_total;
   const cards = {
@@ -1008,20 +1009,24 @@ async function mylots(sub) {
     `<button class="btn" id="mlExp">Excel'ga export</button> ` + (w ? `<a class="btn small" href="/api/my-lots/template">Shablon (.xlsx)</a> <button class="btn" id="mlImp">Excel import</button> <button class="btn primary" id="mlAdd">+ Yangi lot</button>` : '')) +
     `<div class="grid g4">${cards.join('')}</div>
     <div class="bar" style="margin-top:14px"><label>Qidiruv<input data-clear id="mlQ" placeholder="tovar, buyurtmachi, lot №, shartnoma" value="${esc(MLS.q)}" style="width:240px"></label>
+    <label>Buyurtmachi<select id="mlC" style="max-width:220px">${nmOpt(NM.customers, MLS.customer)}</select></label>
+    <label>Buyurtmachi tashkilot<select id="mlO" style="max-width:260px">${nmOpt(NM.orgs, MLS.customer_org)}</select></label>
     ${sub === 'won' ? `<label>O'tkazma<select id="mlT"><option value="">Barchasi</option><option value="pending" ${MLS.transfer === 'pending' ? 'selected' : ''}>O'tkazilmagan</option><option value="paid" ${MLS.transfer === 'paid' ? 'selected' : ''}>O'tkazildi</option></select></label>` : ''}</div>
     <div id="mlOut"></div>`;
   const again = () => { refreshCounts(); mylots(sub); };
   $('#mlExp').onclick = () => exportLots(sub);   // ustun tanlash oynasi; yuklash joriy filtr bo'yicha
   if (w) { $('#mlAdd').onclick = () => lotForm(null, sub, again); $('#mlImp').onclick = () => mlImportDialog(again); }
   $('#mlQ').oninput = debounce(() => { MLS.q = $('#mlQ').value; MLS.page = 1; load(); });
+  $('#mlC').onchange = () => { MLS.customer = $('#mlC').value; MLS.page = 1; load(); };
+  $('#mlO').onchange = () => { MLS.customer_org = $('#mlO').value; MLS.page = 1; load(); };
   if ($('#mlT')) $('#mlT').onchange = () => { MLS.transfer = $('#mlT').value; MLS.page = 1; load(); };
 
   async function load() {
-    const d = await api('/my-lots?' + qs({ status: sub, q: MLS.q, transfer: sub === 'won' ? MLS.transfer : '', page: MLS.page, sort: 'starts_at', dir: 'desc', limit: 50 }));
+    const d = await api('/my-lots?' + qs({ status: sub, q: MLS.q, customer: MLS.customer, customer_org: MLS.customer_org, transfer: sub === 'won' ? MLS.transfer : '', page: MLS.page, sort: 'starts_at', dir: 'desc', limit: 50 }));
     const pages = Math.max(1, Math.ceil(d.total / d.limit));
     const extraTh = {
       new: '<th>Status</th>',
-      won: `<th class="num">Yakuniy narx</th><th>Shartnoma</th><th>Faktura</th><th class="num">O'tkazilishi kerak</th><th>O'tkazildi</th>`,
+      won: `<th class="num">Yakuniy narx</th><th>Shartnoma PDF</th><th class="num">O'tkazilishi kerak</th><th>O'tkazildi</th>`,
       lost: `<th class="num">Bizning taklif</th><th class="num">G'olib narxi</th><th>G'olib kompaniya</th>`,
       rejected: '<th>Rad etish sababi</th>' }[sub];
     const hasSpecs = d.rows.some(r => r.specs), hasNotes = d.rows.some(r => r.notes);   // bo'sh "Xususiyatlari" ustuni joy egallamasin
@@ -1031,22 +1036,21 @@ async function mylots(sub) {
       const extra = {
         new: `<td>${stPill('new')}${soon ? ' <span class="pill st-rejected">tez tugaydi</span>' : late ? ' <span class="pill st-lost">tugagan</span>' : ''}</td>`,
         won: `<td class="num">${r.win_price != null ? nf(r.win_price) : '—'}</td>
-          <td>${r.contract_no ? esc(r.contract_no) + '<br>' : ''}<a href="#" data-edit="${r.id}">PDF (${r.files_count})</a></td>
-          <td class="small">${r.invoice_no ? esc(r.invoice_no) + (r.invoice_date ? `<div class="muted">${dtf(r.invoice_date)}</div>` : '') : '—'}</td>
+          <td><a href="#" data-edit="${r.id}">PDF (${r.files_count})</a></td>
           <td class="num nowrap">${r.amount_due != null ? nf(r.amount_due) + ' UZS' : '—'}</td>
           <td>${w ? `<select class="tr tr-${r.transfer_status}" data-tr="${r.id}">${Object.entries(TRANSFER_LABEL).map(([k, t]) => `<option value="${k}" ${r.transfer_status === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`
             : `<span class="tr-${r.transfer_status}">${TRANSFER_LABEL[r.transfer_status]}</span>`}${r.transferred_at ? `<div class="muted small">${dtf(r.transferred_at)}</div>` : ''}</td>`,
         lost: `<td class="num">${r.our_bid != null ? nf(r.our_bid) : '—'}</td><td class="num">${r.win_price != null ? nf(r.win_price) : '—'}</td><td>${esc(r.winner_name) || '—'}</td>`,
         rejected: `<td>${esc(r.reject_reason) || '—'}</td>`,
       }[sub];
-      return `<tr><td class="muted c-hide">${(d.page - 1) * d.limit + i + 1}</td><td class="c-cust">${esc(r.customer)}</td><td class="c-org">${esc(r.customer_org)}</td><td class="small">${esc(r.product_no) || '—'}</td><td>${esc(r.lot_no)}</td>
+      return `<tr><td class="muted c-hide">${(d.page - 1) * d.limit + i + 1}</td><td class="c-cust">${esc(r.customer)}</td><td class="c-org">${esc(r.customer_org)}</td><td>${esc(r.lot_no)}</td>${sub === 'won' ? `<td>${esc(r.contract_no) || '—'}</td><td class="nowrap">${r.contract_date ? dtf(r.contract_date) : '—'}</td><td>${esc(r.invoice_no) || '—'}</td><td class="nowrap">${r.invoice_date ? dtf(r.invoice_date) : '—'}</td>` : ''}
         <td class="c-title">${esc(r.product)}${r.brand ? `<div class="muted small">markasi: ${esc(r.brand)}</div>` : ''}</td>
         <td class="small">${esc(r.unit) || '—'}</td><td class="num">${nf(r.quantity)}</td>${hasSpecs ? `<td class="small">${esc(r.specs) || '—'}</td>` : ''}<td class="num nowrap">${r.start_price != null ? nf(r.start_price) + ' UZS' : '—'}</td>
         <td class="nowrap">${dtf2(r.starts_at)}</td><td class="nowrap ${soon ? 'warn' : late ? 'bad' : ''}">${dtf2(r.ends_at)}</td>${extra}${hasNotes ? `<td class="small c-note">${esc(r.notes) || '—'}</td>` : ''}
         <td class="act">${w && sub === 'new' ? `<button class="btn small" data-q="won:${r.id}">G'olib</button><button class="btn small" data-q="lost:${r.id}">Yutqazdi</button><button class="btn small" data-q="rejected:${r.id}">Rad</button>` : ''}
           <button class="btn small" data-edit="${r.id}">${w ? '✎' : "Ko'rish"}</button>${w ? `<button class="btn small danger" data-del="${r.id}">×</button>` : ''}</td></tr>`;
     };
-    $('#mlOut').innerHTML = `<div class="tablewrap"><table><thead><tr><th>№</th><th>Buyurtmachi</th><th>Buyurtmachi tashkilot</th><th>Tovar №</th><th>Lot №</th><th>Tovar nomi</th><th>O'lchov birligi</th><th class="num">Miqdori</th>${hasSpecs ? '<th>Xususiyatlari</th>' : ''}<th class="num">Boshlang'ich narxi</th><th>Boshlanish</th><th>Tugash</th>${extraTh}${hasNotes ? '<th>Izoh</th>' : ''}<th></th></tr></thead><tbody>
+    $('#mlOut').innerHTML = `<div class="tablewrap"><table><thead><tr><th>№</th><th>Buyurtmachi</th><th>Buyurtmachi tashkilot</th><th>Lot №</th>${sub === 'won' ? '<th>Shartnoma raqami</th><th>Shartnoma sanasi</th><th>Faktura raqami</th><th>Faktura sanasi</th>' : ''}<th>Tovar nomi</th><th>O'lchov birligi</th><th class="num">Miqdori</th>${hasSpecs ? '<th>Xususiyatlari</th>' : ''}<th class="num">Boshlang'ich narxi</th><th>Boshlanish</th><th>Tugash</th>${extraTh}${hasNotes ? '<th>Izoh</th>' : ''}<th></th></tr></thead><tbody>
       ${d.rows.map(rowHtml).join('') || `<tr><td colspan="16" class="muted">Bu bo'limda lot yo'q</td></tr>`}</tbody></table></div>
       <div class="pager"><span class="muted">${nf(d.total)} ta lot</span><button class="btn small" id="mlPp" ${MLS.page <= 1 ? 'disabled' : ''}>←</button><span>${MLS.page} / ${pages}</span><button class="btn small" id="mlPn" ${MLS.page >= pages ? 'disabled' : ''}>→</button></div>`;
     $('#mlPp').onclick = () => { MLS.page--; load(); }; $('#mlPn').onclick = () => { MLS.page++; load(); };
@@ -1106,7 +1110,7 @@ async function exportDialog(o) {
   };
 }
 const exportLots = sub => exportDialog({ title: `Excel'ga export — ${ST_LABEL[sub] || ''}`, base: '/my-lots/export', q: { status: sub },
-  note: "Qatorlar joriy qidiruv/filtr bo'yicha yuklanadi.", params: () => ({ status: sub, q: MLS.q, transfer: sub === 'won' ? MLS.transfer : '' }) });
+  note: "Qatorlar joriy qidiruv/filtr bo'yicha yuklanadi.", params: () => ({ status: sub, q: MLS.q, customer: MLS.customer, customer_org: MLS.customer_org, transfer: sub === 'won' ? MLS.transfer : '' }) });
 
 async function lotForm(id, preset, onDone) {
   const ro = !canWrite();
