@@ -1120,18 +1120,19 @@ async function lotForm(id, preset, onDone) {
   const ul = L.unit && !UNITS.some(u => u.name === L.unit) ? [...UNITS, { name: L.unit }] : UNITS;     // nomenklaturada yo'q birlik yo'qolib qolmasin
   const unitSel = `<label>O'lchov birligi<select id="m_unit"><option value="">— tanlang —</option>${ul.map(u => `<option value="${esc(u.name)}" ${L.unit === u.name ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>`;
   modal(`<h2>${id ? (ro ? "Lot ma'lumoti" : 'Lotni tahrirlash') : 'Yangi lot'}</h2><fieldset ${ro ? 'disabled' : ''}>
-    <div class="formgrid">${f('lot_no', 'Lot №')}${f('product_no', 'Tovar №')}${f('product', 'Tovar nomi')}${f('brand', 'Markasi')}${unitSel}${f('quantity', 'Miqdori', 'number', 'step="any"')}${f('specs', 'Tovarning xususiyatlari')}
-      ${f('customer', 'Buyurtmachi')}${f('customer_org', 'Buyurtmachi tashkilot')}${f('start_price', "Boshlang'ich narx (so'm)", 'number', 'step="any"')}
+    <div class="formgrid">${f('customer', 'Buyurtmachi')}${f('customer_org', 'Buyurtmachi tashkilot')}${f('product', 'Tovar nomi')}${f('brand', 'Markasi')}${unitSel}${f('quantity', 'Miqdori', 'number', 'step="any"')}
+      ${f('start_price', "Boshlang'ich narx (so'm)", 'number', 'step="any"')}<span class="w-wl"><label><span id="lblWin"></span><input id="m_win_price" type="number" step="any" value="${esc(L.win_price ?? '')}"></label></span>
+      ${f('lot_no', 'Lot №')}${f('product_no', 'Tovar №')}
+      <span class="w-won">${f('contract_no', 'Shartnoma raqami')}</span><span class="w-won">${f('contract_date', 'Shartnoma sanasi', 'date')}</span><span class="w-won">${f('invoice_no', 'Faktura raqami')}</span><span class="w-won">${f('invoice_date', 'Faktura sanasi', 'date')}</span>
       ${f('starts_at', 'Boshlanish sanasi', 'datetime-local')}${f('ends_at', 'Tugash sanasi', 'datetime-local')}
-      <label>Holati<select id="m_status">${MYSUBS.map(([k, t]) => `<option value="${k}" ${L.status === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
-    <div id="secBid" class="formgrid sec">${f('our_bid', 'Bizning taklif narxi', 'number', 'step="any"')}<label><span id="lblWin"></span><input id="m_win_price" type="number" step="any" value="${esc(L.win_price ?? '')}"></label>
-      <span id="wrapWinner">${f('winner_name', "G'olib kompaniya")}</span></div>
-    <div id="secRej" class="sec"><label>Rad etish sababi<textarea id="m_reject_reason" rows="2">${esc(L.reject_reason ?? '')}</textarea></label></div>
-    <div id="secWon" class="formgrid sec">${f('contract_no', 'Shartnoma raqami')}${f('contract_date', 'Shartnoma sanasi', 'date')}${f('amount_due', "O'tkazib berilishi kerak summa (so'm)", 'number', 'step="any"')}
-      ${f('invoice_no', 'Faktura raqami')}${f('invoice_date', 'Faktura sanasi', 'date')}
-      <label>O'tkazma holati<select id="m_transfer_status">${Object.entries(TRANSFER_LABEL).map(([k, t]) => `<option value="${k}" ${L.transfer_status === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>Holati<select id="m_status">${MYSUBS.map(([k, t]) => `<option value="${k}" ${L.status === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <span class="w-wl">${f('our_bid', 'Bizning taklif narxi', 'number', 'step="any"')}</span><span id="wrapWinner">${f('winner_name', "G'olib kompaniya")}</span>
+      <span class="w-won">${f('amount_due', "O'tkazib berilishi kerak summa (so'm)", 'number', 'step="any"')}</span>
+      <span class="w-won"><label>O'tkazma holati<select id="m_transfer_status">${Object.entries(TRANSFER_LABEL).map(([k, t]) => `<option value="${k}" ${L.transfer_status === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></span>
       <span id="wrapTdate">${f('transferred_at', "O'tkazilgan sana va vaqt", 'datetime-local')}</span>
-      <div id="mSum" class="muted small" style="grid-column:1/-1"></div></div>
+      <div id="mSum" class="muted small w-won" style="grid-column:1/-1"></div>
+      <span style="grid-column:1/-1">${f('specs', 'Tovarning xususiyatlari')}</span></div>
+    <div id="secRej" class="sec"><label>Rad etish sababi<textarea id="m_reject_reason" rows="2">${esc(L.reject_reason ?? '')}</textarea></label></div>
     <label class="sec">Izoh<textarea id="m_notes" rows="2">${esc(L.notes ?? '')}</textarea></label>
     <div id="secFiles" class="sec"><h3>Shartnoma PDF lari</h3><div id="fileList"></div>
       ${ro ? '' : id ? `<div class="filebar"><input type="file" id="m_files" accept="application/pdf,.pdf" multiple><button class="btn" id="fUp" type="button">Yuklash</button></div>`
@@ -1140,9 +1141,11 @@ async function lotForm(id, preset, onDone) {
   const show = (sel, on) => $(sel).classList.toggle('hidden', !on);
   const sync = () => {
     const s = $('#m_status').value;
-    show('#secBid', s === 'won' || s === 'lost'); show('#wrapWinner', s === 'lost'); show('#secRej', s === 'rejected'); show('#secWon', s === 'won'); show('#secFiles', s === 'won');
+    document.querySelectorAll('#modalBox .w-wl').forEach(e => e.classList.toggle('hidden', !(s === 'won' || s === 'lost')));   // g'olib / yutqazilgan: narxlar
+    document.querySelectorAll('#modalBox .w-won').forEach(e => e.classList.toggle('hidden', s !== 'won'));                   // g'olib: shartnoma, faktura, o'tkazma
+    show('#wrapWinner', s === 'lost'); show('#secRej', s === 'rejected'); show('#secFiles', s === 'won');
     $('#lblWin').textContent = s === 'won' ? 'Yakuniy narx (shartnoma)' : "G'olib narxi";
-    show('#wrapTdate', $('#m_transfer_status').value === 'paid');
+    show('#wrapTdate', s === 'won' && $('#m_transfer_status').value === 'paid');
   };
   // shartnoma summasi = yakuniy narx × miqdor (faqat ko'rsatma; "o'tkazib berilishi kerak summa" ni o'zi o'zgartirmaydi, tugma bosilganda qo'yadi)
   const sumHint = () => {
