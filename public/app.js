@@ -854,13 +854,13 @@ async function rank() {
 async function units() {
   await refreshMeta();
   const w = canWrite();
-  $('#view').innerHTML = head("O'lchov birliklari", "Nomenklatura: lotni qo'lda qo'shishda «O'lchov birligi» dropdown'i shu ro'yxatdan to'ldiriladi",
+  $('#view').innerHTML = head("O'lchov birliklari", "Nomenklatura: tugallangan savdo va «Mening lotlarim»dagi «O'lchov birligi» dropdown'lari shu ro'yxatdan to'ldiriladi; importda ham birlik shu nomga keltiriladi",
     w ? `<button class="btn" id="uSync">Lotlardan yangilash</button> <button class="btn primary" id="uAdd">+ Birlik</button>` : '') + `
-    <div class="tablewrap"><table><thead><tr><th>№</th><th>Nomi</th><th class="num">1 birlik (kg / l)</th><th class="num">Lotlarda</th><th></th></tr></thead><tbody>
+    <div class="tablewrap"><table><thead><tr><th>№</th><th>Nomi</th><th class="num">1 birlik (kg / l)</th><th class="num">Tugallangan savdolarda</th><th class="num">Mening lotlarimda</th><th></th></tr></thead><tbody>
     ${UNITS.map((u, i) => `<tr><td class="muted c-hide">${i + 1}</td><td class="c-title">${esc(u.name)}</td>
-      <td class="num">${u.pack_kg != null ? kgf(u.pack_kg) : '<span class="warn">kiritilmagan</span>'}</td><td class="num">${nf(u.used)}</td>
+      <td class="num">${u.pack_kg != null ? kgf(u.pack_kg) : '<span class="warn">kiritilmagan</span>'}</td><td class="num">${nf(u.used)}</td><td class="num">${nf(u.used_my)}</td>
       <td class="nowrap">${w ? `<button class="btn small" data-ue="${u.id}">✎</button> <button class="btn small danger" data-ud="${u.id}">×</button>` : ''}</td></tr>`).join('')
-      || `<tr><td colspan="5" class="muted">Hozircha birlik yo'q. "+ Birlik" yoki "Lotlardan yangilash" tugmasini bosing.</td></tr>`}
+      || `<tr><td colspan="6" class="muted">Hozircha birlik yo'q. "+ Birlik" yoki "Lotlardan yangilash" tugmasini bosing.</td></tr>`}
     </tbody></table></div>
     <p class="muted small">"1 birlik" — Qop (25 kg) uchun 25. Shundan 1 kg narxi hisoblanadi. Nomda kg/litr yozilgan bo'lsa (masalan "Qop (25 kg)"), hajm o'zi aniqlanadi. Birlik o'chirilsa, mavjud lotlar o'zgarmaydi.</p>`;
   const form = u => {
@@ -868,7 +868,7 @@ async function units() {
       <label>Nomi *<input id="u_name" value="${esc(u ? u.name : '')}" placeholder="Qop (25 kg)" autocomplete="off"></label>
       <label>1 birlik necha kg / litr<input id="u_pack" type="number" step="any" value="${esc(u && u.pack_kg != null ? u.pack_kg : '')}"></label></div>
       <div id="uHint" class="muted small" style="margin-top:10px"></div>
-      ${u ? `<p class="muted small">Nomi yoki hajmi o'zgarsa, shu birlikdagi lotlar ham yangilanadi (1 kg narxi qayta hisoblanadi).${u.used ? ` Hozir ${nf(u.used)} ta lot.` : ''}</p>` : ''}
+      ${u ? `<p class="muted small">Nomi yoki hajmi o'zgarsa, shu birlikdagi lotlar ham yangilanadi (1 kg narxi qayta hisoblanadi).${u.used || u.used_my ? ` Hozir ${nf(u.used)} ta tugallangan savdo va ${nf(u.used_my)} ta «Mening lotlarim» lotida.` : ''}</p>` : ''}
       <div class="actions"><button class="btn" type="button" onclick="closeModal()">Bekor</button><button class="btn primary" type="button" id="uSave">Saqlash</button></div>`);
     const hint = () => { const a = packKgJs($('#u_name').value), p = parseFloat($('#u_pack').value);
       $('#uHint').textContent = p > 0 ? '' : a ? `Hajm nomdan aniqlandi: ${kgf(a)} kg/l` : "Nomda kg/litr yo'q: hajmni o'zingiz kiriting, aks holda 1 kg narxi hisoblanmaydi."; };
@@ -885,7 +885,7 @@ async function units() {
   document.querySelectorAll('[data-ue]').forEach(b => b.onclick = () => form(UNITS.find(x => x.id == b.dataset.ue)));
   document.querySelectorAll('[data-ud]').forEach(b => b.onclick = async () => {
     const u = UNITS.find(x => x.id == b.dataset.ud);
-    if (!confirm(`«${u.name}» ro'yxatdan o'chirilsinmi?\n${u.used ? `Mavjud ${u.used} ta lot o'zgarmaydi.` : ''}`)) return;
+    if (!confirm(`«${u.name}» ro'yxatdan o'chirilsinmi?\n${u.used || u.used_my ? `Mavjud ${nf(u.used + u.used_my)} ta lot o'zgarmaydi.` : ''}`)) return;
     try { await api('/units/' + u.id, { method: 'DELETE' }); units(); } catch (e) { toast(e.message); }
   });
 }
@@ -1024,34 +1024,33 @@ async function mylots(sub) {
   async function load() {
     const d = await api('/my-lots?' + qs({ status: sub, q: MLS.q, customer: MLS.customer, customer_org: MLS.customer_org, transfer: sub === 'won' ? MLS.transfer : '', page: MLS.page, sort: 'starts_at', dir: 'desc', limit: 50 }));
     const pages = Math.max(1, Math.ceil(d.total / d.limit));
-    const extraTh = {
-      new: '<th>Status</th>',
-      won: `<th class="num">Yakuniy narx</th><th>Shartnoma PDF</th><th class="num">O'tkazilishi kerak</th><th>O'tkazildi</th>`,
-      lost: `<th class="num">Bizning taklif</th><th class="num">G'olib narxi</th><th>G'olib kompaniya</th>`,
-      rejected: '<th>Rad etish sababi</th>' }[sub];
-    const hasSpecs = d.rows.some(r => r.specs), hasNotes = d.rows.some(r => r.notes);   // bo'sh "Xususiyatlari" ustuni joy egallamasin
+    const specsRest = r => String(r.specs || '').replace(/o.lchov birligi\s*:?\s*[^\s:]+\s*/i, '').trim();   // birlik alohida ustunda, takrorlanmasin
+    const hasPrice = sub === 'won' || sub === 'lost';   // yakuniy narx: g'olib bo'lingan / yutqazilgan lotlarda
+    const numTd = v => `<td class="num nowrap">${v != null ? nf(v) : '—'}</td>`;
     const rowHtml = (r, i) => {
       const left = r.ends_at ? new Date(r.ends_at.replace(' ', 'T')) - Date.now() : null;
       const soon = sub === 'new' && left !== null && left > 0 && left < 864e5, late = sub === 'new' && left !== null && left <= 0;
-      const extra = {
-        new: `<td>${stPill('new')}${soon ? ' <span class="pill st-rejected">tez tugaydi</span>' : late ? ' <span class="pill st-lost">tugagan</span>' : ''}</td>`,
-        won: `<td class="num">${r.win_price != null ? nf(r.win_price) : '—'}</td>
-          <td><a href="#" data-edit="${r.id}">PDF (${r.files_count})</a></td>
-          <td class="num nowrap">${r.amount_due != null ? nf(r.amount_due) + ' UZS' : '—'}</td>
-          <td>${w ? `<select class="tr tr-${r.transfer_status}" data-tr="${r.id}">${Object.entries(TRANSFER_LABEL).map(([k, t]) => `<option value="${k}" ${r.transfer_status === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`
-            : `<span class="tr-${r.transfer_status}">${TRANSFER_LABEL[r.transfer_status]}</span>`}${r.transferred_at ? `<div class="muted small">${dtf(r.transferred_at)}</div>` : ''}</td>`,
-        lost: `<td class="num">${r.our_bid != null ? nf(r.our_bid) : '—'}</td><td class="num">${r.win_price != null ? nf(r.win_price) : '—'}</td><td>${esc(r.winner_name) || '—'}</td>`,
-        rejected: `<td>${esc(r.reject_reason) || '—'}</td>`,
+      const pdf = `<a href="#" data-edit="${r.id}">PDF (${r.files_count})</a>`;
+      // Holati: yangi -> status; g'olib -> o'tkazma holati; yutqazilgan -> natija va g'olib; rad etilgan -> sabab
+      const holat = {
+        new: `${stPill('new')}${soon ? ' <span class="pill st-rejected">tez tugaydi</span>' : late ? ' <span class="pill st-lost">tugagan</span>' : ''}`,
+        won: `${w ? `<select class="tr tr-${r.transfer_status}" data-tr="${r.id}">${Object.entries(TRANSFER_LABEL).map(([k, t]) => `<option value="${k}" ${r.transfer_status === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`
+              : `<span class="tr-${r.transfer_status}">${TRANSFER_LABEL[r.transfer_status]}</span>`}${r.transferred_at ? `<div class="muted small">${dtf(r.transferred_at)}</div>` : ''}
+              ${r.amount_due != null ? `<div class="muted small">o'tkazilishi kerak: ${nf(r.amount_due)}</div>` : ''}`,
+        lost: `${stPill('lost')}<div class="muted small">bizning taklif: ${r.our_bid != null ? nf(r.our_bid) : '—'}${r.winner_name ? `<br>g'olib: ${esc(r.winner_name)}` : ''}</div>`,
+        rejected: `${stPill('rejected')}${r.reject_reason ? `<div class="muted small">${esc(r.reject_reason)}</div>` : ''}`,
       }[sub];
-      return `<tr><td class="muted c-hide">${(d.page - 1) * d.limit + i + 1}</td><td class="c-cust">${esc(r.customer)}</td><td class="c-org">${esc(r.customer_org)}</td><td>${esc(r.lot_no)}</td>${sub === 'won' ? `<td>${esc(r.contract_no) || '—'}</td><td class="nowrap">${r.contract_date ? dtf(r.contract_date) : '—'}</td><td>${esc(r.invoice_no) || '—'}</td><td class="nowrap">${r.invoice_date ? dtf(r.invoice_date) : '—'}</td>` : ''}
-        <td class="c-title">${esc(r.product)}${r.brand ? `<div class="muted small">markasi: ${esc(r.brand)}</div>` : ''}</td>
-        <td class="small">${esc(r.unit) || '—'}</td><td class="num">${nf(r.quantity)}</td>${hasSpecs ? `<td class="small">${esc(r.specs) || '—'}</td>` : ''}<td class="num nowrap">${r.start_price != null ? nf(r.start_price) + ' UZS' : '—'}</td>
-        <td class="nowrap">${dtf2(r.starts_at)}</td><td class="nowrap ${soon ? 'warn' : late ? 'bad' : ''}">${dtf2(r.ends_at)}</td>${extra}${hasNotes ? `<td class="small c-note">${esc(r.notes) || '—'}</td>` : ''}
+      return `<tr><td class="muted c-hide">${(d.page - 1) * d.limit + i + 1}</td><td class="c-cust">${esc(r.customer)}</td><td class="c-org">${esc(r.customer_org)}</td>
+        <td class="c-title">${esc(r.product)}${r.brand ? `<div class="muted small">markasi: ${esc(r.brand)}</div>` : ''}${specsRest(r) ? `<div class="muted small">${esc(specsRest(r))}</div>` : ''}${r.notes ? `<div class="muted small">izoh: ${esc(r.notes)}</div>` : ''}</td>
+        <td class="small">${esc(r.unit) || '—'}</td><td class="num">${nf(r.quantity)}</td><td class="num nowrap">${r.start_price != null ? nf(r.start_price) + ' UZS' : '—'}</td>${hasPrice ? numTd(r.win_price) : ''}
+        <td>${esc(r.lot_no)}</td>${sub === 'won' ? `<td>${r.contract_no ? esc(r.contract_no) + '<br>' : ''}${pdf}</td><td class="nowrap">${r.contract_date ? dtf(r.contract_date) : '—'}</td><td>${esc(r.invoice_no) || '—'}</td><td class="nowrap">${r.invoice_date ? dtf(r.invoice_date) : '—'}</td>` : ''}
+        <td class="nowrap">${dtf2(r.starts_at)}</td><td class="nowrap ${soon ? 'warn' : late ? 'bad' : ''}">${dtf2(r.ends_at)}</td><td>${holat}</td>
         <td class="act">${w && sub === 'new' ? `<button class="btn small" data-q="won:${r.id}">G'olib</button><button class="btn small" data-q="lost:${r.id}">Yutqazdi</button><button class="btn small" data-q="rejected:${r.id}">Rad</button>` : ''}
           <button class="btn small" data-edit="${r.id}">${w ? '✎' : "Ko'rish"}</button>${w ? `<button class="btn small danger" data-del="${r.id}">×</button>` : ''}</td></tr>`;
     };
-    $('#mlOut').innerHTML = `<div class="tablewrap"><table><thead><tr><th>№</th><th>Buyurtmachi</th><th>Buyurtmachi tashkilot</th><th>Lot №</th>${sub === 'won' ? '<th>Shartnoma raqami</th><th>Shartnoma sanasi</th><th>Faktura raqami</th><th>Faktura sanasi</th>' : ''}<th>Tovar nomi</th><th>O'lchov birligi</th><th class="num">Miqdori</th>${hasSpecs ? '<th>Xususiyatlari</th>' : ''}<th class="num">Boshlang'ich narxi</th><th>Boshlanish</th><th>Tugash</th>${extraTh}${hasNotes ? '<th>Izoh</th>' : ''}<th></th></tr></thead><tbody>
-      ${d.rows.map(rowHtml).join('') || `<tr><td colspan="16" class="muted">Bu bo'limda lot yo'q</td></tr>`}</tbody></table></div>
+    const ncols = 11 + (hasPrice ? 1 : 0) + (sub === 'won' ? 4 : 0);
+    $('#mlOut').innerHTML = `<div class="tablewrap"><table><thead><tr><th>№</th><th>Buyurtmachi</th><th>Buyurtmachi tashkilot</th><th>Tovar nomi</th><th>O'lchov birligi</th><th class="num">Miqdori</th><th class="num">Boshlang'ich narxi</th>${hasPrice ? '<th class="num">Yakuniy narx</th>' : ''}<th>Lot №</th>${sub === 'won' ? '<th>Shartnoma raqami</th><th>Shartnoma sanasi</th><th>Faktura raqami</th><th>Faktura sanasi</th>' : ''}<th>Boshlanish</th><th>Tugash</th><th>Holati</th><th></th></tr></thead><tbody>
+      ${d.rows.map(rowHtml).join('') || `<tr><td colspan="${ncols}" class="muted">Bu bo'limda lot yo'q</td></tr>`}</tbody></table></div>
       <div class="pager"><span class="muted">${nf(d.total)} ta lot</span><button class="btn small" id="mlPp" ${MLS.page <= 1 ? 'disabled' : ''}>←</button><span>${MLS.page} / ${pages}</span><button class="btn small" id="mlPn" ${MLS.page >= pages ? 'disabled' : ''}>→</button></div>`;
     $('#mlPp').onclick = () => { MLS.page--; load(); }; $('#mlPn').onclick = () => { MLS.page++; load(); };
     document.querySelectorAll('[data-edit]').forEach(b => b.onclick = e => { e.preventDefault(); lotForm(+b.dataset.edit, null, again); });

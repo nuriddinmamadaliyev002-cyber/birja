@@ -410,8 +410,15 @@ function unitBody(b) {
   return { name, pack_kg: pk === null ? P.packKg(name) : pk };
 }
 const UNITS_FROM_LOTS = `INSERT INTO units(name, pack_kg) SELECT unit, MAX(pack_kg) FROM lots WHERE unit IS NOT NULL AND unit<>'' GROUP BY unit ON CONFLICT DO NOTHING`;
+// "Lotlardan yangilash": tugallangan lotlardagi va «Mening lotlarim»dagi nomenklaturada yo'q birliklar qo'shiladi
+async function syncUnits() {
+  let added = (await db.run(UNITS_FROM_LOTS)).changes;
+  const rows = await db.all(`SELECT DISTINCT ON (lower(unit)) unit FROM my_lots WHERE unit IS NOT NULL AND unit<>'' AND lower(unit) NOT IN (SELECT lower(name) FROM units) ORDER BY lower(unit), unit`);
+  for (const r of rows) added += (await db.run('INSERT INTO units(name,pack_kg) VALUES (?,?) ON CONFLICT DO NOTHING', [r.unit, P.packKg(r.unit)])).changes;
+  return added;
+}
 app.get('/api/units', auth, ah(async (req, res) => res.json(await db.all(
-  'SELECT u.*, (SELECT COUNT(*) FROM lots l WHERE l.unit=u.name)::int AS used FROM units u ORDER BY lower(u.name)'))));
+  `SELECT u.*, (SELECT COUNT(*) FROM lots l WHERE l.unit=u.name)::int AS used, (SELECT COUNT(*) FROM my_lots m WHERE m.unit=u.name)::int AS used_my FROM units u ORDER BY lower(u.name)`))));
 app.post('/api/units', auth, writer, ah(async (req, res) => {
   const u = unitBody(req.body || {}); if (u.error) return res.status(400).json({ error: u.error });
   try { const r = await db.get('INSERT INTO units(name,pack_kg) VALUES (?,?) RETURNING id', [u.name, u.pack_kg]); res.json({ id: r.id }); }
@@ -427,13 +434,14 @@ app.put('/api/units/:id', auth, writer, ah(async (req, res) => {
       if (old.name !== u.name || old.pack_kg !== u.pack_kg)       // shu birlikdagi lotlar ham yangilanadi (nom va 1 kg narxi)
         updated = (await t.run('UPDATE lots SET unit=?, pack_kg=?::float8, price_per_kg=CASE WHEN ?::float8>0 THEN final_price/?::float8 END WHERE unit=?',
           [u.name, u.pack_kg, u.pack_kg, u.pack_kg, old.name])).changes;
+      if (old.name !== u.name) await t.run('UPDATE my_lots SET unit=? WHERE unit=?', [u.name, old.name]);   // «Mening lotlarim»dagi nom ham almashadi
     });
     res.json({ ok: true, updated_lots: updated });
   } catch (e) { if (e.code === '23505') return res.status(400).json({ error: 'Bu nomdagi birlik allaqachon bor' }); throw e; }
 }));
 app.delete('/api/units/:id', auth, writer, ah(async (req, res) => { await db.run('DELETE FROM units WHERE id=?', [parseInt(req.params.id, 10) || 0]); res.json({ ok: true }); }));
 // lotlarda uchraydigan, lekin ro'yxatda yo'q birliklarni qo'shish
-app.post('/api/units/sync', auth, writer, ah(async (req, res) => res.json({ added: (await db.run(UNITS_FROM_LOTS)).changes })));
+app.post('/api/units/sync', auth, writer, ah(async (req, res) => res.json({ added: await syncUnits() })));
 
 /* ---------------- birja mahsulotlari nomenklaturasi ---------------- */
 // "Lotlar bazasi" -> "+ Yangi lot" dagi "Mahsulot nomi" qidiruvli ro'yxati shu jadvaldan to'ladi
@@ -549,7 +557,7 @@ async function seedProducts() {
 
 async function seedUnits() {   // birinchi marta: mavjud lotlardagi birliklar nomenklaturaga ko'chiriladi
   if ((await db.get('SELECT COUNT(*) c FROM units')).c) return;
-  const n = (await db.run(UNITS_FROM_LOTS)).changes; if (n) console.log(`O'lchov birliklari lotlardan yuklandi: ${n} ta`);
+  const n = await syncUnits(); if (n) console.log(`O'lchov birliklari lotlardan yuklandi: ${n} ta`);
 }
 
 async function seedExchProducts() {   // birinchi marta: mavjud lotlardagi mahsulot nomlari nomenklaturaga ko'chiriladi
