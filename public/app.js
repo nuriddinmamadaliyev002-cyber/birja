@@ -1051,6 +1051,12 @@ async function mylots(sub) {
       <div class="pager"><span class="muted">${nf(d.total)} ta lot</span><button class="btn small" id="mlPp" ${MLS.page <= 1 ? 'disabled' : ''}>←</button><span>${MLS.page} / ${pages}</span><button class="btn small" id="mlPn" ${MLS.page >= pages ? 'disabled' : ''}>→</button></div>`;
     $('#mlPp').onclick = () => { MLS.page--; load(); }; $('#mlPn').onclick = () => { MLS.page++; load(); };
     document.querySelectorAll('[data-edit]').forEach(b => b.onclick = e => { e.preventDefault(); lotForm(+b.dataset.edit, null, again); });
+    // qator ustiga 2 marta bosilsa tahrirlash oynasi ochiladi (tugma, havola, tanlov maydonlari bundan mustasno)
+    document.querySelectorAll('#mlOut tbody tr').forEach(tr => {
+      const eb = tr.querySelector('[data-edit]'); if (!eb) return;
+      tr.classList.add('rowedit');
+      tr.ondblclick = e => { if (e.target.closest('a,button,select,input,textarea')) return; window.getSelection && window.getSelection().removeAllRanges(); lotForm(+eb.dataset.edit, null, again); };
+    });
     document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       if (!confirm("Lot va uning PDF fayllari o'chirilsinmi?")) return;
       try { await api('/my-lots/' + b.dataset.del, { method: 'DELETE' }); again(); } catch (e) { toast(e.message); }

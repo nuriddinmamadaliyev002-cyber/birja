@@ -195,6 +195,7 @@ textarea{width:100%;resize:vertical}
 .num-text{font-variant-numeric:tabular-nums}
 /* Mening lotlarim: buyurtmachi va izoh */
 #mlOut .c-cust{min-width:120px;max-width:220px;overflow-wrap:anywhere}
+#mlOut .c-org{min-width:140px;max-width:240px;overflow-wrap:anywhere}
 #mlOut .c-note{min-width:150px;max-width:260px;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:720px){
   /* kartaning yuqori qatori: chapda mahsulot nomi, o'ng burchakda buyurtmachi */
@@ -204,7 +205,9 @@ textarea{width:100%;resize:vertical}
   #mlOut tbody tr>td.c-cust{grid-column:2;grid-row:1;order:-1;display:block;max-width:46vw;min-width:0;padding:3px 0 8px 10px;border-bottom:0;
     text-align:right;font-size:12px;font-weight:600;color:var(--muted)}
   #mlOut tbody tr>td.c-title{border-bottom:0}
-  #mlOut tbody tr>td.c-cust+td{border-top:1px dashed var(--line)}   /* yuqori qator ostidagi chiziq butun kenglikda */
+  #mlOut tbody tr>td.c-cust+td{border-top:1px dashed var(--line)}
+  #mlOut tbody tr>td.c-org:empty{display:none}
+  #mlOut tbody tr>td.c-cust+td.c-org:empty+td{border-top:1px dashed var(--line)}   /* yuqori qator ostidagi chiziq butun kenglikda */
   #mlOut tbody tr>td.c-note{max-width:none;min-width:0;white-space:pre-wrap}
   #mlOut tbody tr>td.c-cust::before{display:none}
   #mlOut tbody tr>td.c-cust:empty{display:none}
@@ -243,3 +246,6 @@ tr.sel>td{background:var(--soft)}
 .grp{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
 .grp-i{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
 .grp-i>span:first-child{overflow-wrap:anywhere}
+
+#mlOut tbody tr.rowedit{cursor:pointer}
+#mlOut tbody tr.rowedit:hover{background:rgba(255,255,255,.03)}
